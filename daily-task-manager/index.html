@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Daily Tasks Manager — Productivity Dashboard & Goals System</title>
+  <meta name="description" content="A modern, responsive productivity dashboard for managing daily tasks, weekly targets, 6-month goals, and historical progress." />
+  <meta name="theme-color" content="#0B0F19" />
+  
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <!-- Stylesheets -->
+  <link rel="stylesheet" href="./css/main.css" />
+  <link rel="stylesheet" href="./css/layout.css" />
+  <link rel="stylesheet" href="./css/components.css" />
+  <link rel="stylesheet" href="./css/views.css" />
+
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- Canvas Confetti CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+</head>
+<body>
+
+  <div class="app-container">
+    <!-- Backdrop for Mobile Sidebar Drawer -->
+    <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+
+    <!-- ==========================================================================
+         SIDEBAR NAVIGATION
+         ========================================================================== -->
+    <aside class="sidebar" id="sidebar">
+      <div>
+        <!-- Brand Logo -->
+        <div class="sidebar-brand">
+          <div class="brand-icon">
+            <i data-lucide="check-circle-2" style="width:24px;height:24px;"></i>
+          </div>
+          <div class="brand-text">
+            <span class="brand-title">Daily Tasks</span>
+            <span class="brand-badge">Manager Pro</span>
+          </div>
+        </div>
+
+        <!-- Navigation Menu -->
+        <nav class="sidebar-nav" aria-label="Main Navigation">
+          <div class="nav-section-title">Workspace</div>
+
+          <a href="#dashboard" class="nav-item active" data-view="dashboard" id="nav-dashboard">
+            <i data-lucide="layout-dashboard"></i>
+            <span>Dashboard</span>
+          </a>
+
+          <a href="#tasks" class="nav-item" data-view="tasks" id="nav-tasks">
+            <i data-lucide="check-square"></i>
+            <span>Daily Tasks</span>
+            <span class="nav-badge" id="nav-task-badge"></span>
+          </a>
+
+          <a href="#weekly-goals" class="nav-item" data-view="weekly-goals" id="nav-weekly-goals">
+            <i data-lucide="target"></i>
+            <span>Weekly Goals</span>
+          </a>
+
+          <a href="#six-month-goals" class="nav-item" data-view="six-month-goals" id="nav-six-month-goals">
+            <i data-lucide="rocket"></i>
+            <span>6-Month Goals</span>
+          </a>
+
+          <a href="#calendar" class="nav-item" data-view="calendar" id="nav-calendar">
+            <i data-lucide="calendar"></i>
+            <span>Calendar</span>
+          </a>
+
+          <a href="#progress" class="nav-item" data-view="progress" id="nav-progress">
+            <i data-lucide="bar-chart-3"></i>
+            <span>Progress</span>
+          </a>
+
+          <div class="nav-section-title" style="margin-top:0.5rem;">Preferences</div>
+
+          <a href="#settings" class="nav-item" data-view="settings" id="nav-settings">
+            <i data-lucide="settings"></i>
+            <span>Settings</span>
+          </a>
+        </nav>
+      </div>
+
+      <!-- Sidebar Footer Quick Progress Widget -->
+      <div class="sidebar-footer">
+        <div class="quick-stats-widget">
+          <div class="quick-stats-header">
+            <span>Today's Progress</span>
+            <span id="sidebar-quick-progress-text">0/0 (0%)</span>
+          </div>
+          <div class="quick-progress-bar">
+            <div class="quick-progress-fill" id="sidebar-quick-progress-fill" style="width: 0%;"></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ==========================================================================
+         MAIN CONTENT SHELL
+         ========================================================================== -->
+    <div class="main-wrapper">
+      <!-- Sticky Top Header -->
+      <header class="top-header" id="top-header">
+        <div class="header-left">
+          <!-- Mobile Sidebar Toggle -->
+          <button class="sidebar-toggle-btn" id="sidebar-toggle-btn" aria-label="Toggle navigation menu">
+            <i data-lucide="menu"></i>
+          </button>
+
+          <!-- Global Quick Search -->
+          <div class="header-search">
+            <i data-lucide="search" class="search-icon"></i>
+            <input type="text" id="header-global-search" class="header-search-input" placeholder="Search tasks, categories, dates..." />
+            <span class="search-shortcut-badge">Ctrl K</span>
+          </div>
+        </div>
+
+        <div class="header-right">
+          <!-- Notification Bell -->
+          <button class="header-action-btn" id="header-notifications-btn" title="View Today's Reminders" aria-label="Reminders">
+            <i data-lucide="bell"></i>
+            <span class="notification-dot"></span>
+          </button>
+
+          <!-- Dark / Light Theme Switcher -->
+          <button class="header-action-btn theme-toggle-btn" id="header-theme-toggle-btn" title="Toggle Dark/Light Mode" aria-label="Toggle Theme">
+            <i data-lucide="sun" class="sun-icon"></i>
+            <i data-lucide="moon" class="moon-icon"></i>
+          </button>
+
+          <!-- Quick Add Task Button -->
+          <button class="header-add-btn" id="header-add-task-btn">
+            <i data-lucide="plus" style="width:16px;height:16px;"></i>
+            <span>+ New Task</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Dynamic Page Router Outlet -->
+      <main class="content-area" id="main-content-area" role="main">
+        <!-- Views are rendered dynamically by JavaScript -->
+      </main>
+    </div>
+
+    <!-- ==========================================================================
+         MOBILE BOTTOM NAVIGATION (Smartphones)
+         ========================================================================== -->
+    <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
+      <div class="bottom-nav-item active" data-view="dashboard">
+        <i data-lucide="layout-dashboard"></i>
+        <span>Home</span>
+      </div>
+      <div class="bottom-nav-item" data-view="tasks">
+        <i data-lucide="check-square"></i>
+        <span>Tasks</span>
+      </div>
+      <div class="bottom-nav-item" data-view="weekly-goals">
+        <i data-lucide="target"></i>
+        <span>Goals</span>
+      </div>
+      <div class="bottom-nav-item" data-view="calendar">
+        <i data-lucide="calendar"></i>
+        <span>Calendar</span>
+      </div>
+      <div class="bottom-nav-item" data-view="progress">
+        <i data-lucide="bar-chart-3"></i>
+        <span>Stats</span>
+      </div>
+    </nav>
+
+    <!-- Modal Backdrop Container -->
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+
+    <!-- Toast Notification Container -->
+    <div class="toast-container" id="toast-container"></div>
+  </div>
+
+  <!-- Main JavaScript App -->
+  <script type="module" src="./js/app.js"></script>
+
+</body>
+</html>

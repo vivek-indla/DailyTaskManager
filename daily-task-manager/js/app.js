@@ -1,0 +1,173 @@
+/**
+ * Main Application Bootstrap & Router for Daily Tasks Manager
+ */
+
+import { store } from './store.js';
+import { sidebar } from './components/sidebar.js';
+import { modal } from './components/modal.js';
+import { toast } from './components/toast.js';
+
+import { dashboardView } from './views/dashboardView.js';
+import { tasksView } from './views/tasksView.js';
+import { weeklyGoalsView } from './views/weeklyGoalsView.js';
+import { sixMonthGoalsView } from './views/sixMonthGoalsView.js';
+import { calendarView } from './views/calendarView.js';
+import { progressView } from './views/progressView.js';
+import { settingsView } from './views/settingsView.js';
+
+class App {
+  constructor() {
+    this.currentView = 'dashboard';
+    this.contentArea = null;
+  }
+
+  init() {
+    this.contentArea = document.getElementById('main-content-area');
+    
+    // Initialize Sidebar Navigation
+    sidebar.init((viewName) => this.navigateTo(viewName));
+
+    // Initialize Header Controls
+    this.initHeaderControls();
+
+    // Global Event Listeners
+    this.initGlobalEvents();
+
+    // Render Initial View
+    this.navigateTo('dashboard');
+  }
+
+  navigateTo(viewName) {
+    this.currentView = viewName;
+    if (!this.contentArea) return;
+
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    switch (viewName) {
+      case 'dashboard':
+        dashboardView.render(this.contentArea);
+        break;
+      case 'tasks':
+        tasksView.render(this.contentArea);
+        break;
+      case 'weekly-goals':
+        weeklyGoalsView.render(this.contentArea);
+        break;
+      case 'six-month-goals':
+        sixMonthGoalsView.render(this.contentArea);
+        break;
+      case 'calendar':
+        calendarView.render(this.contentArea);
+        break;
+      case 'progress':
+        progressView.render(this.contentArea);
+        break;
+      case 'settings':
+        settingsView.render(this.contentArea);
+        break;
+      default:
+        dashboardView.render(this.contentArea);
+    }
+  }
+
+  initHeaderControls() {
+    // Header Theme Toggle Button
+    const themeBtn = document.getElementById('header-theme-toggle-btn');
+    if (themeBtn) {
+      themeBtn.onclick = () => {
+        const newTheme = store.toggleTheme();
+        toast.info(`Switched to ${newTheme} mode`);
+        this.navigateTo(this.currentView);
+      };
+    }
+
+    // Header "+ New Task" Button
+    const headerAddBtn = document.getElementById('header-add-task-btn');
+    if (headerAddBtn) {
+      headerAddBtn.onclick = () => modal.openTaskModal();
+    }
+
+    // Header Search Input
+    const headerSearch = document.getElementById('header-global-search');
+    if (headerSearch) {
+      headerSearch.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          const val = headerSearch.value.trim();
+          tasksView.searchQuery = val;
+          sidebar.navigateTo('tasks');
+          this.navigateTo('tasks');
+        }
+      });
+    }
+
+    // Notification Dropdown Action
+    const notifBtn = document.getElementById('header-notifications-btn');
+    if (notifBtn) {
+      notifBtn.onclick = () => {
+        const todayStats = store.getTodayStats();
+        toast.info(`You have ${todayStats.pending} pending tasks remaining for today!`);
+      };
+    }
+  }
+
+  initGlobalEvents() {
+    // Listen for programmatic navigation requests from inner widgets
+    window.addEventListener('navigate-to', (e) => {
+      const targetView = e.detail;
+      sidebar.navigateTo(targetView);
+      this.navigateTo(targetView);
+    });
+
+    // Keyboard Shortcuts
+    document.addEventListener('keydown', (e) => {
+      // Ignore if user is currently typing in an input or textarea
+      const activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : '';
+      const isInput = activeTag === 'input' || activeTag === 'textarea' || activeTag === 'select';
+
+      // Global Search shortcut (Ctrl+K or Cmd+K)
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const headerSearch = document.getElementById('header-global-search');
+        if (headerSearch) {
+          headerSearch.focus();
+          headerSearch.select();
+        }
+        return;
+      }
+
+      // Quick 'N' shortcut for New Task
+      if (!isInput && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const modalBackdrop = document.getElementById('modal-backdrop');
+        if (!modalBackdrop || !modalBackdrop.classList.contains('active')) {
+          e.preventDefault();
+          modal.openTaskModal();
+        }
+      }
+    });
+
+    // Subscribe to store updates to keep UI synced
+    store.subscribe('tasksChange', () => {
+      if (this.currentView === 'dashboard' || this.currentView === 'tasks' || this.currentView === 'calendar' || this.currentView === 'progress') {
+        this.navigateTo(this.currentView);
+      }
+    });
+
+    store.subscribe('weeklyGoalsChange', () => {
+      if (this.currentView === 'dashboard' || this.currentView === 'weekly-goals') {
+        this.navigateTo(this.currentView);
+      }
+    });
+
+    store.subscribe('sixMonthGoalsChange', () => {
+      if (this.currentView === 'six-month-goals') {
+        this.navigateTo(this.currentView);
+      }
+    });
+  }
+}
+
+// Bootstrap on DOM ready
+document.addEventListener('DOMContentLoaded', () => {
+  const app = new App();
+  app.init();
+});
