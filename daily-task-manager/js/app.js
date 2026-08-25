@@ -1,10 +1,13 @@
 /**
  * Main Application Bootstrap & Router for Daily Tasks Manager
+ * Connected to Python Flask Backend & MongoDB Atlas Persistent Database.
  */
 
+import { api } from './api.js';
 import { store } from './store.js';
 import { sidebar } from './components/sidebar.js';
 import { modal } from './components/modal.js';
+import { authModal } from './components/authModal.js';
 import { toast } from './components/toast.js';
 
 import { dashboardView } from './views/dashboardView.js';
@@ -32,6 +35,9 @@ class App {
 
     // Global Event Listeners
     this.initGlobalEvents();
+
+    // Update User Header Profile Badge
+    this.updateUserHeader();
 
     // Render Initial View
     this.navigateTo('dashboard');
@@ -70,7 +76,55 @@ class App {
     }
   }
 
+  updateUserHeader() {
+    const userBtn = document.getElementById('header-user-btn');
+    const userNameLabel = document.getElementById('header-user-name');
+    const userAvatar = document.getElementById('header-user-avatar');
+
+    if (!userBtn || !userNameLabel || !userAvatar) return;
+
+    const user = store.currentUser || api.getUser();
+    if (user && api.isAuthenticated()) {
+      const initial = (user.name || user.email || 'U')[0].toUpperCase();
+      userNameLabel.textContent = user.name || user.email.split('@')[0];
+      userNameLabel.style.display = 'inline-block';
+      userAvatar.textContent = initial;
+      userBtn.title = `Logged in as ${user.name || user.email} (Click to manage)`;
+    } else {
+      userNameLabel.textContent = 'Sign In';
+      userNameLabel.style.display = 'inline-block';
+      userAvatar.innerHTML = '<i data-lucide="user" style="width:14px;height:14px;"></i>';
+      userBtn.title = 'Sign In / Connect to Cloud Database';
+      if (window.lucide) window.lucide.createIcons({ root: userAvatar });
+    }
+  }
+
   initHeaderControls() {
+    // User Auth Header Button
+    const userBtn = document.getElementById('header-user-btn');
+    if (userBtn) {
+      userBtn.onclick = () => {
+        if (api.isAuthenticated() && store.currentUser) {
+          modal.openDeleteConfirmModal({
+            title: 'Account & Cloud Sync',
+            message: `You are signed in as ${store.currentUser.name || store.currentUser.email}. Would you like to sign out?`,
+            onConfirm: () => {
+              api.logout();
+              toast.info('Signed out successfully.');
+            }
+          });
+          // Adjust button label for confirm modal
+          const confirmBtn = document.querySelector('#modal-backdrop .btn-danger');
+          if (confirmBtn) confirmBtn.textContent = 'Sign Out';
+        } else {
+          authModal.open('login', (user) => {
+            this.updateUserHeader();
+            this.navigateTo(this.currentView);
+          });
+        }
+      };
+    }
+
     // Header Theme Toggle Button
     const themeBtn = document.getElementById('header-theme-toggle-btn');
     if (themeBtn) {
@@ -111,6 +165,12 @@ class App {
   }
 
   initGlobalEvents() {
+    // Listen for auth changes
+    window.addEventListener('auth-changed', (e) => {
+      this.updateUserHeader();
+      this.navigateTo(this.currentView);
+    });
+
     // Listen for programmatic navigation requests from inner widgets
     window.addEventListener('navigate-to', (e) => {
       const targetView = e.detail;
@@ -120,7 +180,6 @@ class App {
 
     // Keyboard Shortcuts
     document.addEventListener('keydown', (e) => {
-      // Ignore if user is currently typing in an input or textarea
       const activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : '';
       const isInput = activeTag === 'input' || activeTag === 'textarea' || activeTag === 'select';
 

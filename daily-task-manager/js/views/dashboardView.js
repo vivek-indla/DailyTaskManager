@@ -364,12 +364,12 @@ class DashboardView {
     // Quick Add Task Form Submit
     const quickForm = document.getElementById('quick-add-task-form');
     if (quickForm) {
-      quickForm.onsubmit = (e) => {
+      quickForm.onsubmit = async (e) => {
         e.preventDefault();
         const input = document.getElementById('quick-add-input');
         const title = input.value.trim();
         if (title) {
-          store.addTask({ title, date: getTodayDateString() });
+          await store.addTask({ title, date: getTodayDateString() });
           input.value = '';
           this.render(this.container);
         }
@@ -379,7 +379,7 @@ class DashboardView {
     // Task Item Actions (Delegation)
     const taskListEl = document.getElementById('dashboard-today-task-list');
     if (taskListEl) {
-      taskListEl.onclick = (e) => {
+      taskListEl.onclick = async (e) => {
         const taskItem = e.target.closest('.task-item');
         if (!taskItem) return;
         const taskId = taskItem.dataset.taskId;
@@ -391,7 +391,7 @@ class DashboardView {
         const action = actionEl.dataset.action;
 
         if (action === 'toggle') {
-          const updated = store.toggleTaskCompletion(taskId);
+          const updated = await store.toggleTaskCompletion(taskId);
           if (updated && updated.completed) {
             sound.playTaskComplete();
             // Check if all tasks today are completed
@@ -407,8 +407,8 @@ class DashboardView {
           modal.openDeleteConfirmModal({
             title: 'Delete Task',
             message: `Are you sure you want to delete "${task.title}"?`,
-            onConfirm: () => {
-              store.deleteTask(taskId);
+            onConfirm: async () => {
+              await store.deleteTask(taskId);
               this.render(this.container);
             }
           });

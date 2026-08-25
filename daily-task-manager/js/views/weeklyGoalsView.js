@@ -150,11 +150,11 @@ class WeeklyGoalsView {
 
     const gridEl = document.getElementById('weekly-goals-grid');
     if (gridEl) {
-      gridEl.onclick = (e) => {
+      gridEl.onclick = async (e) => {
         const card = e.target.closest('.goal-card');
         if (!card) return;
         const goalId = card.dataset.goalId;
-        const goal = store.weeklyGoals.find(g => g.id === goalId);
+        const goal = store.weeklyGoals.find(g => g.id === goalId || g._id === goalId);
         if (!goal) return;
 
         const actionEl = e.target.closest('[data-action]');
@@ -162,7 +162,7 @@ class WeeklyGoalsView {
         const action = actionEl.dataset.action;
 
         if (action === 'increment') {
-          const updated = store.incrementWeeklyGoalProgress(goalId, 1);
+          const updated = await store.incrementWeeklyGoalProgress(goalId, 1);
           if (updated && updated.currentProgress >= updated.target) {
             sound.playGoalVictory();
             sound.triggerConfetti();
@@ -171,7 +171,7 @@ class WeeklyGoalsView {
           }
           this.render(this.container);
         } else if (action === 'decrement') {
-          store.incrementWeeklyGoalProgress(goalId, -1);
+          await store.incrementWeeklyGoalProgress(goalId, -1);
           this.render(this.container);
         } else if (action === 'edit') {
           modal.openWeeklyGoalModal(goal);
@@ -179,8 +179,8 @@ class WeeklyGoalsView {
           modal.openDeleteConfirmModal({
             title: 'Delete Weekly Goal',
             message: `Are you sure you want to delete "${goal.title}"?`,
-            onConfirm: () => {
-              store.deleteWeeklyGoal(goalId);
+            onConfirm: async () => {
+              await store.deleteWeeklyGoal(goalId);
               this.render(this.container);
             }
           });

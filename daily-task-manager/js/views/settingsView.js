@@ -3,8 +3,10 @@
  * Manage themes, categories, sounds, JSON export/import backup, and data reset.
  */
 
+import { api } from '../api.js';
 import { store } from '../store.js';
 import { modal } from '../components/modal.js';
+import { authModal } from '../components/authModal.js';
 import { toast } from '../components/toast.js';
 import { escapeHtml } from '../utils/helpers.js';
 
@@ -104,14 +106,52 @@ class SettingsView {
           </div>
         </div>
 
-        <!-- 3. Backup & Data Management -->
+        <!-- 3. Cloud Database & Backend Synchronization -->
+        <div class="settings-section-card">
+          <div class="flex justify-between items-center flex-wrap gap-2">
+            <h2 class="card-title" style="font-size:1.1rem;">
+              <i data-lucide="cloud" style="color:var(--primary-500)"></i>
+              <span>MongoDB Atlas & Backend Cloud Sync</span>
+            </h2>
+            <span class="badge ${api.isAuthenticated() ? 'badge-priority low' : 'badge-priority medium'}">
+              <span class="sync-status-dot ${store.isSyncing ? 'syncing' : ''}"></span>
+              ${api.isAuthenticated() ? 'Connected to Cloud' : 'Guest / Local Mode'}
+            </span>
+          </div>
+
+          <p style="font-size:0.84rem;color:var(--text-secondary);">
+            ${api.isAuthenticated() 
+              ? `Signed in as <strong>${escapeHtml(store.currentUser?.name || store.currentUser?.email || 'User')}</strong> (${escapeHtml(store.currentUser?.email || '')}). All changes are continuously saved to MongoDB Atlas.` 
+              : 'Sign in to sync your daily tasks, weekly targets, and strategic 6-month goals to your persistent MongoDB Atlas database.'}
+          </p>
+
+          <div class="flex items-center gap-3 flex-wrap" style="margin-top:0.75rem;">
+            ${api.isAuthenticated() ? `
+              <button class="btn btn-secondary btn-sm" id="manual-sync-btn">
+                <i data-lucide="refresh-cw"></i>
+                <span>Sync Now</span>
+              </button>
+              <button class="btn btn-secondary btn-sm" id="settings-logout-btn">
+                <i data-lucide="log-out"></i>
+                <span>Sign Out</span>
+              </button>
+            ` : `
+              <button class="btn btn-primary btn-sm" id="settings-login-btn">
+                <i data-lucide="log-in"></i>
+                <span>Sign In / Register</span>
+              </button>
+            `}
+          </div>
+        </div>
+
+        <!-- 4. Backup & Data Management -->
         <div class="settings-section-card">
           <h2 class="card-title" style="font-size:1.1rem;">
             <i data-lucide="database" style="color:var(--success-500)"></i>
             <span>Data Storage & Portability</span>
           </h2>
           <p style="font-size:0.84rem;color:var(--text-secondary);">
-            Your tasks and goals are persisted locally in your browser's storage. You can backup all data to a JSON file or import backups anytime.
+            Export your data to a JSON backup or import an existing backup file.
           </p>
 
           <div class="flex items-center gap-3 flex-wrap" style="margin-top:0.5rem;">
@@ -128,7 +168,7 @@ class SettingsView {
 
             <button class="btn btn-danger" id="reset-data-btn" style="margin-left:auto;">
               <i data-lucide="rotate-ccw"></i>
-              <span>Reset to Sample Data</span>
+              <span>Reset Sample Data</span>
             </button>
           </div>
         </div>
@@ -221,6 +261,41 @@ class SettingsView {
           }
         };
         reader.readAsText(file);
+      };
+    }
+
+    // Cloud Sync Buttons
+    const manualSyncBtn = document.getElementById('manual-sync-btn');
+    if (manualSyncBtn) {
+      manualSyncBtn.onclick = async () => {
+        manualSyncBtn.disabled = true;
+        manualSyncBtn.innerHTML = '<i data-lucide="refresh-cw" class="animate-spin"></i><span>Syncing...</span>';
+        await store.syncFromBackend();
+        toast.success('Synced successfully with MongoDB Atlas!');
+        this.render(this.container);
+      };
+    }
+
+    const settingsLoginBtn = document.getElementById('settings-login-btn');
+    if (settingsLoginBtn) {
+      settingsLoginBtn.onclick = () => {
+        authModal.open('login', () => this.render(this.container));
+      };
+    }
+
+    const settingsLogoutBtn = document.getElementById('settings-logout-btn');
+    if (settingsLogoutBtn) {
+      settingsLogoutBtn.onclick = () => {
+        modal.openDeleteConfirmModal({
+          title: 'Sign Out Confirmation',
+          message: 'Are you sure you want to sign out from your cloud account?',
+          confirmText: 'Sign Out',
+          onConfirm: () => {
+            api.logout();
+            toast.info('Signed out successfully.');
+            this.render(this.container);
+          }
+        });
       };
     }
 

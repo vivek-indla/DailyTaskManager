@@ -1,17 +1,20 @@
 /**
  * Central State Management Store for Daily Tasks Manager
- * Encapsulates LocalStorage persistence, reactive event dispatching, and sample data seeding.
+ * Connected to Python Flask Backend & MongoDB Atlas Persistent Storage.
+ * Retains high-performance reactive subscriber pattern and local UI caching.
  */
 
+import { api } from './api.js';
+import { toast } from './components/toast.js';
 import { generateId } from './utils/helpers.js';
 import { getTodayDateString, getWeekStartAndEnd } from './utils/dateUtils.js';
 
 const STORAGE_KEYS = {
-  TASKS: 'dtm_tasks_v1',
-  WEEKLY_GOALS: 'dtm_weekly_goals_v1',
-  SIX_MONTH_GOALS: 'dtm_six_month_goals_v1',
   CATEGORIES: 'dtm_categories_v1',
-  SETTINGS: 'dtm_settings_v1'
+  SETTINGS: 'dtm_settings_v1',
+  CACHE_TASKS: 'dtm_cache_tasks_v1',
+  CACHE_WEEKLY_GOALS: 'dtm_cache_weekly_goals_v1',
+  CACHE_SIX_MONTH_GOALS: 'dtm_cache_six_month_goals_v1'
 };
 
 const DEFAULT_CATEGORIES = [
@@ -37,16 +40,44 @@ class Store {
     this.sixMonthGoals = [];
     this.categories = [];
     this.settings = { ...DEFAULT_SETTINGS };
+    this.currentUser = api.getUser();
+    this.isSyncing = false;
+    this.isInitialized = false;
 
     this.init();
   }
 
-  init() {
+  async init() {
     this.loadSettings();
     this.loadCategories();
-    this.loadTasks();
-    this.loadWeeklyGoals();
-    this.loadSixMonthGoals();
+    this.loadLocalCache();
+
+    // Listen for auth change events
+    window.addEventListener('auth-changed', async (e) => {
+      this.currentUser = e.detail?.user || null;
+      if (e.detail?.isAuthenticated) {
+        await this.syncFromBackend();
+      } else {
+        this.tasks = [];
+        this.weeklyGoals = [];
+        this.sixMonthGoals = [];
+        this.notify('stateChange', { event: 'auth-reset' });
+      }
+    });
+
+    // Auto-verify existing auth session
+    if (api.isAuthenticated()) {
+      try {
+        const user = await api.getMe();
+        this.currentUser = user;
+      } catch (err) {
+        console.warn('Session verification notice:', err.message);
+      }
+    }
+
+    // Hydrate state from MongoDB Atlas
+    await this.syncFromBackend();
+    this.isInitialized = true;
   }
 
   // ==========================================
@@ -63,14 +94,90 @@ class Store {
   notify(event, data) {
     if (this.subscribers.has(event)) {
       this.subscribers.get(event).forEach(cb => {
-        try { cb(data); } catch (err) { console.error('Subscription error:', err); }
+        try { cb(data); } catch (err) { console.error('Subscription callback error:', err); }
       });
     }
-    // Always trigger generic stateChange listener
     if (event !== 'stateChange' && this.subscribers.has('stateChange')) {
       this.subscribers.get('stateChange').forEach(cb => {
-        try { cb({ event, data }); } catch (err) { console.error('State change listener error:', err); }
+        try { cb({ event, data }); } catch (err) { console.error('State change callback error:', err); }
       });
+    }
+  }
+
+  // ==========================================
+  // SYNC & BACKEND HYDRATION
+  // ==========================================
+  async syncFromBackend() {
+    if (!api.isAuthenticated()) {
+      // If not authenticated, ensure demo/sample tasks exist for preview
+      if (this.tasks.length === 0) {
+        this.seedInitialTasks();
+      }
+      if (this.weeklyGoals.length === 0) {
+        this.seedInitialWeeklyGoals();
+      }
+      if (this.sixMonthGoals.length === 0) {
+        this.seedInitialSixMonthGoals();
+      }
+      this.notify('tasksChange', this.tasks);
+      this.notify('weeklyGoalsChange', this.weeklyGoals);
+      this.notify('sixMonthGoalsChange', this.sixMonthGoals);
+      return;
+    }
+
+    this.isSyncing = true;
+    this.notify('syncStatusChange', { isSyncing: true });
+
+    try {
+      const [tasks, weeklyGoals, sixMonthGoals] = await Promise.all([
+        api.getTasks(),
+        api.getWeeklyGoals(),
+        api.getSixMonthGoals()
+      ]);
+
+      // Normalize MongoDB ID to id property
+      this.tasks = (tasks || []).map(t => ({ ...t, id: t.id || t._id }));
+      this.weeklyGoals = (weeklyGoals || []).map(g => ({ ...g, id: g.id || g._id }));
+      this.sixMonthGoals = (sixMonthGoals || []).map(g => ({ ...g, id: g.id || g._id }));
+
+      this.saveLocalCache();
+
+      this.notify('tasksChange', this.tasks);
+      this.notify('weeklyGoalsChange', this.weeklyGoals);
+      this.notify('sixMonthGoalsChange', this.sixMonthGoals);
+    } catch (err) {
+      console.warn('Backend sync note:', err.message);
+      if (err.isNetworkError) {
+        toast.warning('Working offline. Data will sync once the server is reached.');
+      }
+    } finally {
+      this.isSyncing = false;
+      this.notify('syncStatusChange', { isSyncing: false });
+    }
+  }
+
+  loadLocalCache() {
+    try {
+      const cachedTasks = localStorage.getItem(STORAGE_KEYS.CACHE_TASKS);
+      if (cachedTasks) this.tasks = JSON.parse(cachedTasks);
+
+      const cachedWeekly = localStorage.getItem(STORAGE_KEYS.CACHE_WEEKLY_GOALS);
+      if (cachedWeekly) this.weeklyGoals = JSON.parse(cachedWeekly);
+
+      const cachedSixMonth = localStorage.getItem(STORAGE_KEYS.CACHE_SIX_MONTH_GOALS);
+      if (cachedSixMonth) this.sixMonthGoals = JSON.parse(cachedSixMonth);
+    } catch (e) {
+      console.warn('Failed to parse local cache:', e);
+    }
+  }
+
+  saveLocalCache() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.CACHE_TASKS, JSON.stringify(this.tasks));
+      localStorage.setItem(STORAGE_KEYS.CACHE_WEEKLY_GOALS, JSON.stringify(this.weeklyGoals));
+      localStorage.setItem(STORAGE_KEYS.CACHE_SIX_MONTH_GOALS, JSON.stringify(this.sixMonthGoals));
+    } catch (e) {
+      console.warn('Cache write error:', e);
     }
   }
 
@@ -84,7 +191,6 @@ class Store {
         this.settings = { ...DEFAULT_SETTINGS, ...JSON.parse(saved) };
       }
     } catch (e) {
-      console.warn('Failed to load settings:', e);
       this.settings = { ...DEFAULT_SETTINGS };
     }
     document.documentElement.setAttribute('data-theme', this.settings.theme);
@@ -166,34 +272,470 @@ class Store {
   }
 
   // ==========================================
-  // TASKS MANAGEMENT
+  // TASKS MANAGEMENT (ASYNC PERSISTED)
   // ==========================================
-  loadTasks() {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.TASKS);
-      if (saved) {
-        this.tasks = JSON.parse(saved);
-      } else {
-        this.seedInitialTasks();
+  async addTask({ title, description = '', date, deadline = '', priority = 'medium', category = 'Other' }) {
+    if (!title || !title.trim()) return null;
+
+    const taskPayload = {
+      title: title.trim(),
+      description: description.trim(),
+      date: date || getTodayDateString(),
+      deadline: deadline || '',
+      priority: priority.toLowerCase(),
+      category: category || 'Other',
+      completed: false
+    };
+
+    if (api.isAuthenticated()) {
+      try {
+        const createdTask = await api.createTask(taskPayload);
+        const normalized = { ...createdTask, id: createdTask.id || createdTask._id };
+        this.tasks.unshift(normalized);
+        this.saveLocalCache();
+        this.notify('tasksChange', this.tasks);
+        return normalized;
+      } catch (err) {
+        toast.error(err.message || 'Failed to save task to backend');
+        throw err;
       }
-    } catch (e) {
-      console.warn('Failed to load tasks:', e);
-      this.seedInitialTasks();
+    } else {
+      // Local fallback for guest preview
+      const newTask = {
+        ...taskPayload,
+        id: generateId(),
+        completedAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      this.tasks.unshift(newTask);
+      this.saveLocalCache();
+      this.notify('tasksChange', this.tasks);
+      return newTask;
     }
   }
 
+  async updateTask(id, updates) {
+    const idx = this.tasks.findIndex(t => t.id === id || t._id === id);
+    if (idx === -1) return null;
+
+    const existing = this.tasks[idx];
+    const taskId = existing.id || existing._id;
+
+    if (api.isAuthenticated()) {
+      try {
+        const updated = await api.updateTask(taskId, updates);
+        const normalized = { ...updated, id: updated.id || updated._id };
+        this.tasks[idx] = normalized;
+        this.saveLocalCache();
+        this.notify('tasksChange', this.tasks);
+        return normalized;
+      } catch (err) {
+        toast.error(err.message || 'Failed to update task in backend');
+        throw err;
+      }
+    } else {
+      const updated = {
+        ...existing,
+        ...updates,
+        updatedAt: new Date().toISOString()
+      };
+      if (updates.completed !== undefined && updates.completed !== existing.completed) {
+        updated.completedAt = updates.completed ? new Date().toISOString() : null;
+      }
+      this.tasks[idx] = updated;
+      this.saveLocalCache();
+      this.notify('tasksChange', this.tasks);
+      return updated;
+    }
+  }
+
+  async toggleTaskCompletion(id) {
+    const task = this.tasks.find(t => t.id === id || t._id === id);
+    if (!task) return null;
+
+    const taskId = task.id || task._id;
+    const nextCompleted = !task.completed;
+
+    if (api.isAuthenticated()) {
+      try {
+        const updated = await api.toggleTaskCompletion(taskId, nextCompleted);
+        const normalized = { ...updated, id: updated.id || updated._id };
+        const idx = this.tasks.findIndex(t => t.id === taskId || t._id === taskId);
+        if (idx !== -1) this.tasks[idx] = normalized;
+        this.saveLocalCache();
+        this.notify('tasksChange', this.tasks);
+        return normalized;
+      } catch (err) {
+        toast.error(err.message || 'Failed to update completion status in backend');
+        throw err;
+      }
+    } else {
+      return this.updateTask(taskId, { completed: nextCompleted });
+    }
+  }
+
+  async deleteTask(id) {
+    const task = this.tasks.find(t => t.id === id || t._id === id);
+    if (!task) return false;
+    const taskId = task.id || task._id;
+
+    if (api.isAuthenticated()) {
+      try {
+        await api.deleteTask(taskId);
+        this.tasks = this.tasks.filter(t => t.id !== taskId && t._id !== taskId);
+        this.saveLocalCache();
+        this.notify('tasksChange', this.tasks);
+        return true;
+      } catch (err) {
+        toast.error(err.message || 'Failed to delete task from backend');
+        return false;
+      }
+    } else {
+      this.tasks = this.tasks.filter(t => t.id !== taskId && t._id !== taskId);
+      this.saveLocalCache();
+      this.notify('tasksChange', this.tasks);
+      return true;
+    }
+  }
+
+  getTaskById(id) {
+    return this.tasks.find(t => t.id === id || t._id === id) || null;
+  }
+
+  getTasksByDate(dateStr) {
+    return this.tasks.filter(t => t.date === dateStr);
+  }
+
+  getTodayTasks() {
+    return this.getTasksByDate(getTodayDateString());
+  }
+
+  // ==========================================
+  // WEEKLY GOALS (ASYNC PERSISTED)
+  // ==========================================
+  async addWeeklyGoal({ title, description = '', target = 10, currentProgress = 0, unit = 'items', startDate, endDate }) {
+    if (!title || !title.trim()) return null;
+    const week = getWeekStartAndEnd();
+
+    const goalPayload = {
+      title: title.trim(),
+      description: description.trim(),
+      target: Number(target) || 1,
+      currentProgress: Number(currentProgress) || 0,
+      unit: unit.trim() || 'items',
+      startDate: startDate || week.startStr,
+      endDate: endDate || week.endStr
+    };
+
+    if (api.isAuthenticated()) {
+      try {
+        const created = await api.createWeeklyGoal(goalPayload);
+        const normalized = { ...created, id: created.id || created._id };
+        this.weeklyGoals.unshift(normalized);
+        this.saveLocalCache();
+        this.notify('weeklyGoalsChange', this.weeklyGoals);
+        return normalized;
+      } catch (err) {
+        toast.error(err.message || 'Failed to save weekly goal');
+        throw err;
+      }
+    } else {
+      const newGoal = {
+        ...goalPayload,
+        id: generateId(),
+        createdAt: new Date().toISOString()
+      };
+      this.weeklyGoals.unshift(newGoal);
+      this.saveLocalCache();
+      this.notify('weeklyGoalsChange', this.weeklyGoals);
+      return newGoal;
+    }
+  }
+
+  async updateWeeklyGoal(id, updates) {
+    const idx = this.weeklyGoals.findIndex(g => g.id === id || g._id === id);
+    if (idx === -1) return null;
+
+    const existing = this.weeklyGoals[idx];
+    const goalId = existing.id || existing._id;
+
+    if (api.isAuthenticated()) {
+      try {
+        const updated = await api.updateWeeklyGoal(goalId, updates);
+        const normalized = { ...updated, id: updated.id || updated._id };
+        this.weeklyGoals[idx] = normalized;
+        this.saveLocalCache();
+        this.notify('weeklyGoalsChange', this.weeklyGoals);
+        return normalized;
+      } catch (err) {
+        toast.error(err.message || 'Failed to update weekly goal');
+        throw err;
+      }
+    } else {
+      const updated = { ...existing, ...updates };
+      if (updates.target !== undefined) updated.target = Number(updates.target) || 1;
+      if (updates.currentProgress !== undefined) {
+        updated.currentProgress = Math.max(0, Math.min(Number(updates.currentProgress) || 0, updated.target));
+      }
+      this.weeklyGoals[idx] = updated;
+      this.saveLocalCache();
+      this.notify('weeklyGoalsChange', this.weeklyGoals);
+      return updated;
+    }
+  }
+
+  async incrementWeeklyGoalProgress(id, delta = 1) {
+    const goal = this.weeklyGoals.find(g => g.id === id || g._id === id);
+    if (!goal) return null;
+
+    const nextProgress = Math.max(0, Math.min(goal.target, goal.currentProgress + delta));
+    return this.updateWeeklyGoal(id, { currentProgress: nextProgress });
+  }
+
+  async deleteWeeklyGoal(id) {
+    const goal = this.weeklyGoals.find(g => g.id === id || g._id === id);
+    if (!goal) return false;
+    const goalId = goal.id || goal._id;
+
+    if (api.isAuthenticated()) {
+      try {
+        await api.deleteWeeklyGoal(goalId);
+        this.weeklyGoals = this.weeklyGoals.filter(g => g.id !== goalId && g._id !== goalId);
+        this.saveLocalCache();
+        this.notify('weeklyGoalsChange', this.weeklyGoals);
+        return true;
+      } catch (err) {
+        toast.error(err.message || 'Failed to delete weekly goal');
+        return false;
+      }
+    } else {
+      this.weeklyGoals = this.weeklyGoals.filter(g => g.id !== goalId && g._id !== goalId);
+      this.saveLocalCache();
+      this.notify('weeklyGoalsChange', this.weeklyGoals);
+      return true;
+    }
+  }
+
+  // ==========================================
+  // 6-MONTH GOALS (ASYNC PERSISTED)
+  // ==========================================
+  async addSixMonthGoal({ title, description = '', startDate = '', targetDate = '', milestones = [], notes = '' }) {
+    if (!title || !title.trim()) return null;
+
+    const formattedMilestones = (milestones || []).map(m => ({
+      id: m.id || generateId(),
+      title: (typeof m === 'string' ? m : m.title).trim(),
+      completed: !!m.completed
+    })).filter(m => m.title);
+
+    const goalPayload = {
+      title: title.trim(),
+      description: description.trim(),
+      startDate: startDate || '2026-08',
+      targetDate: targetDate || '2027-02',
+      milestones: formattedMilestones,
+      notes: notes.trim()
+    };
+
+    if (api.isAuthenticated()) {
+      try {
+        const created = await api.createSixMonthGoal(goalPayload);
+        const normalized = { ...created, id: created.id || created._id };
+        this.sixMonthGoals.unshift(normalized);
+        this.saveLocalCache();
+        this.notify('sixMonthGoalsChange', this.sixMonthGoals);
+        return normalized;
+      } catch (err) {
+        toast.error(err.message || 'Failed to save 6-month goal');
+        throw err;
+      }
+    } else {
+      const completedCount = formattedMilestones.filter(m => m.completed).length;
+      const progress = formattedMilestones.length > 0 
+        ? Math.round((completedCount / formattedMilestones.length) * 100) 
+        : 0;
+
+      const newGoal = {
+        ...goalPayload,
+        id: generateId(),
+        progress,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      this.sixMonthGoals.unshift(newGoal);
+      this.saveLocalCache();
+      this.notify('sixMonthGoalsChange', this.sixMonthGoals);
+      return newGoal;
+    }
+  }
+
+  async updateSixMonthGoal(id, updates) {
+    const idx = this.sixMonthGoals.findIndex(g => g.id === id || g._id === id);
+    if (idx === -1) return null;
+
+    const existing = this.sixMonthGoals[idx];
+    const goalId = existing.id || existing._id;
+
+    if (api.isAuthenticated()) {
+      try {
+        const updated = await api.updateSixMonthGoal(goalId, updates);
+        const normalized = { ...updated, id: updated.id || updated._id };
+        this.sixMonthGoals[idx] = normalized;
+        this.saveLocalCache();
+        this.notify('sixMonthGoalsChange', this.sixMonthGoals);
+        return normalized;
+      } catch (err) {
+        toast.error(err.message || 'Failed to update 6-month goal');
+        throw err;
+      }
+    } else {
+      const updated = {
+        ...existing,
+        ...updates,
+        updatedAt: new Date().toISOString()
+      };
+      if (updated.milestones && updated.milestones.length > 0) {
+        const completedCount = updated.milestones.filter(m => m.completed).length;
+        updated.progress = Math.round((completedCount / updated.milestones.length) * 100);
+      }
+      this.sixMonthGoals[idx] = updated;
+      this.saveLocalCache();
+      this.notify('sixMonthGoalsChange', this.sixMonthGoals);
+      return updated;
+    }
+  }
+
+  async toggleMilestone(goalId, milestoneId) {
+    const goal = this.sixMonthGoals.find(g => g.id === goalId || g._id === goalId);
+    if (!goal || !goal.milestones) return null;
+
+    const gId = goal.id || goal._id;
+    const milestone = goal.milestones.find(m => m.id === milestoneId);
+    if (!milestone) return null;
+
+    const nextCompleted = !milestone.completed;
+
+    if (api.isAuthenticated()) {
+      try {
+        const updated = await api.toggleMilestone(gId, milestoneId, nextCompleted);
+        const normalized = { ...updated, id: updated.id || updated._id };
+        const idx = this.sixMonthGoals.findIndex(g => g.id === gId || g._id === gId);
+        if (idx !== -1) this.sixMonthGoals[idx] = normalized;
+        this.saveLocalCache();
+        this.notify('sixMonthGoalsChange', this.sixMonthGoals);
+        return normalized;
+      } catch (err) {
+        toast.error(err.message || 'Failed to toggle milestone in backend');
+        throw err;
+      }
+    } else {
+      milestone.completed = nextCompleted;
+      return this.updateSixMonthGoal(gId, { milestones: [...goal.milestones] });
+    }
+  }
+
+  async addMilestone(goalId, milestoneTitle) {
+    const goal = this.sixMonthGoals.find(g => g.id === goalId || g._id === goalId);
+    if (!goal || !milestoneTitle || !milestoneTitle.trim()) return null;
+
+    const newMilestone = {
+      id: generateId(),
+      title: milestoneTitle.trim(),
+      completed: false
+    };
+
+    const updatedMilestones = [...(goal.milestones || []), newMilestone];
+    return this.updateSixMonthGoal(goal.id || goal._id, { milestones: updatedMilestones });
+  }
+
+  async deleteMilestone(goalId, milestoneId) {
+    const goal = this.sixMonthGoals.find(g => g.id === goalId || g._id === goalId);
+    if (!goal || !goal.milestones) return null;
+
+    const updatedMilestones = goal.milestones.filter(m => m.id !== milestoneId);
+    return this.updateSixMonthGoal(goal.id || goal._id, { milestones: updatedMilestones });
+  }
+
+  async deleteSixMonthGoal(id) {
+    const goal = this.sixMonthGoals.find(g => g.id === id || g._id === id);
+    if (!goal) return false;
+    const goalId = goal.id || goal._id;
+
+    if (api.isAuthenticated()) {
+      try {
+        await api.deleteSixMonthGoal(goalId);
+        this.sixMonthGoals = this.sixMonthGoals.filter(g => g.id !== goalId && g._id !== goalId);
+        this.saveLocalCache();
+        this.notify('sixMonthGoalsChange', this.sixMonthGoals);
+        return true;
+      } catch (err) {
+        toast.error(err.message || 'Failed to delete 6-month goal');
+        return false;
+      }
+    } else {
+      this.sixMonthGoals = this.sixMonthGoals.filter(g => g.id !== goalId && g._id !== goalId);
+      this.saveLocalCache();
+      this.notify('sixMonthGoalsChange', this.sixMonthGoals);
+      return true;
+    }
+  }
+
+  // ==========================================
+  // DYNAMIC COMPUTED METRICS
+  // ==========================================
+  getOverallStats() {
+    const total = this.tasks.length;
+    const completed = this.tasks.filter(t => t.completed).length;
+    const pending = total - completed;
+    const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+    return { total, completed, pending, rate };
+  }
+
+  getTodayStats() {
+    const todayStr = getTodayDateString();
+    const todayTasks = this.tasks.filter(t => t.date === todayStr);
+    const total = todayTasks.length;
+    const completed = todayTasks.filter(t => t.completed).length;
+    const pending = total - completed;
+    const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+    return { total, completed, pending, rate, tasks: todayTasks };
+  }
+
+  getWeeklyStats() {
+    const { startStr, endStr } = getWeekStartAndEnd();
+    const weekTasks = this.tasks.filter(t => t.date >= startStr && t.date <= endStr);
+    const total = weekTasks.length;
+    const completed = weekTasks.filter(t => t.completed).length;
+    const pending = total - completed;
+    const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+    return { total, completed, pending, rate, startStr, endStr };
+  }
+
+  getMonthlyStats(year = new Date().getFullYear(), month = new Date().getMonth()) {
+    const monthStr = String(month + 1).padStart(2, '0');
+    const prefix = `${year}-${monthStr}`;
+    const monthTasks = this.tasks.filter(t => t.date && t.date.startsWith(prefix));
+    const total = monthTasks.length;
+    const completed = monthTasks.filter(t => t.completed).length;
+    const pending = total - completed;
+    const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+    return { total, completed, pending, rate };
+  }
+
+  // ==========================================
+  // SEED SAMPLE DATA FOR PREVIEW/FALLBACK
+  // ==========================================
   seedInitialTasks() {
     const today = getTodayDateString();
-    
-    // Calculate past dates for historical demo data
     const d = new Date();
     const yesterdayDate = new Date(d);
     yesterdayDate.setDate(d.getDate() - 1);
     const yesterday = yesterdayDate.toISOString().split('T')[0];
-
-    const twoDaysAgoDate = new Date(d);
-    twoDaysAgoDate.setDate(d.getDate() - 2);
-    const twoDaysAgo = twoDaysAgoDate.toISOString().split('T')[0];
 
     this.tasks = [
       {
@@ -274,7 +816,6 @@ class Store {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       },
-      // Historical tasks for Yesterday
       {
         id: generateId(),
         title: 'System Design Architecture Diagrams',
@@ -287,161 +828,9 @@ class Store {
         completedAt: new Date(yesterdayDate.setHours(17, 0)).toISOString(),
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
-      },
-      {
-        id: generateId(),
-        title: 'Core Java Concurrency Revisions',
-        description: 'Reviewed synchronized blocks, Volatile, and Atomic variables.',
-        date: yesterday,
-        deadline: '18:00',
-        priority: 'medium',
-        category: 'Study',
-        completed: true,
-        completedAt: new Date(yesterdayDate.setHours(19, 30)).toISOString(),
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      },
-      {
-        id: generateId(),
-        title: 'Draft Project Milestone Report',
-        description: 'Sent weekly progress summary to project mentor.',
-        date: yesterday,
-        deadline: '21:00',
-        priority: 'low',
-        category: 'Work',
-        completed: true,
-        completedAt: new Date(yesterdayDate.setHours(21, 15)).toISOString(),
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      },
-      // Historical tasks for 2 Days Ago
-      {
-        id: generateId(),
-        title: 'Dockerize Frontend Application',
-        description: 'Multi-stage Dockerfile build for lightweight deployment.',
-        date: twoDaysAgo,
-        deadline: '16:00',
-        priority: 'high',
-        category: 'Project',
-        completed: true,
-        completedAt: new Date(twoDaysAgoDate.setHours(16, 45)).toISOString(),
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      },
-      {
-        id: generateId(),
-        title: 'Complete 5 Binary Tree Practice Problems',
-        description: 'Inorder, preorder, postorder, and lowest common ancestor.',
-        date: twoDaysAgo,
-        deadline: '12:00',
-        priority: 'high',
-        category: 'Study',
-        completed: true,
-        completedAt: new Date(twoDaysAgoDate.setHours(14, 0)).toISOString(),
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
       }
     ];
-    this.saveTasks();
-  }
-
-  saveTasks() {
-    try {
-      localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(this.tasks));
-      this.notify('tasksChange', this.tasks);
-    } catch (e) {
-      console.error('Failed to save tasks:', e);
-    }
-  }
-
-  addTask({ title, description = '', date, deadline = '', priority = 'medium', category = 'Other' }) {
-    if (!title || !title.trim()) return null;
-
-    const newTask = {
-      id: generateId(),
-      title: title.trim(),
-      description: description.trim(),
-      date: date || getTodayDateString(),
-      deadline: deadline || '',
-      priority: priority.toLowerCase(),
-      category: category || 'Other',
-      completed: false,
-      completedAt: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-
-    this.tasks.unshift(newTask);
-    this.saveTasks();
-    return newTask;
-  }
-
-  updateTask(id, updates) {
-    const idx = this.tasks.findIndex(t => t.id === id);
-    if (idx === -1) return null;
-
-    const existing = this.tasks[idx];
-    const updated = {
-      ...existing,
-      ...updates,
-      updatedAt: new Date().toISOString()
-    };
-
-    // If completed status changed
-    if (updates.completed !== undefined && updates.completed !== existing.completed) {
-      updated.completedAt = updates.completed ? new Date().toISOString() : null;
-    }
-
-    this.tasks[idx] = updated;
-    this.saveTasks();
-    return updated;
-  }
-
-  toggleTaskCompletion(id) {
-    const task = this.tasks.find(t => t.id === id);
-    if (!task) return null;
-
-    return this.updateTask(id, {
-      completed: !task.completed
-    });
-  }
-
-  deleteTask(id) {
-    const initialLen = this.tasks.length;
-    this.tasks = this.tasks.filter(t => t.id !== id);
-    if (this.tasks.length !== initialLen) {
-      this.saveTasks();
-      return true;
-    }
-    return false;
-  }
-
-  getTaskById(id) {
-    return this.tasks.find(t => t.id === id) || null;
-  }
-
-  getTasksByDate(dateStr) {
-    return this.tasks.filter(t => t.date === dateStr);
-  }
-
-  getTodayTasks() {
-    return this.getTasksByDate(getTodayDateString());
-  }
-
-  // ==========================================
-  // WEEKLY GOALS MANAGEMENT
-  // ==========================================
-  loadWeeklyGoals() {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.WEEKLY_GOALS);
-      if (saved) {
-        this.weeklyGoals = JSON.parse(saved);
-      } else {
-        this.seedInitialWeeklyGoals();
-      }
-    } catch (e) {
-      this.seedInitialWeeklyGoals();
-    }
+    this.saveLocalCache();
   }
 
   seedInitialWeeklyGoals() {
@@ -479,104 +868,9 @@ class Store {
         startDate: week.startStr,
         endDate: week.endStr,
         createdAt: new Date().toISOString()
-      },
-      {
-        id: generateId(),
-        title: 'Read 3 chapters of System Design',
-        description: 'Rate limiting, message queues, and distributed cache.',
-        target: 3,
-        currentProgress: 2,
-        unit: 'chapters',
-        startDate: week.startStr,
-        endDate: week.endStr,
-        createdAt: new Date().toISOString()
       }
     ];
-    this.saveWeeklyGoals();
-  }
-
-  saveWeeklyGoals() {
-    try {
-      localStorage.setItem(STORAGE_KEYS.WEEKLY_GOALS, JSON.stringify(this.weeklyGoals));
-      this.notify('weeklyGoalsChange', this.weeklyGoals);
-    } catch (e) {
-      console.error('Failed to save weekly goals:', e);
-    }
-  }
-
-  addWeeklyGoal({ title, description = '', target = 10, currentProgress = 0, unit = 'items', startDate, endDate }) {
-    if (!title || !title.trim()) return null;
-    const week = getWeekStartAndEnd();
-
-    const newGoal = {
-      id: generateId(),
-      title: title.trim(),
-      description: description.trim(),
-      target: Number(target) || 1,
-      currentProgress: Number(currentProgress) || 0,
-      unit: unit.trim() || 'items',
-      startDate: startDate || week.startStr,
-      endDate: endDate || week.endStr,
-      createdAt: new Date().toISOString()
-    };
-
-    this.weeklyGoals.unshift(newGoal);
-    this.saveWeeklyGoals();
-    return newGoal;
-  }
-
-  updateWeeklyGoal(id, updates) {
-    const idx = this.weeklyGoals.findIndex(g => g.id === id);
-    if (idx === -1) return null;
-
-    const existing = this.weeklyGoals[idx];
-    const updated = {
-      ...existing,
-      ...updates
-    };
-
-    if (updates.target !== undefined) updated.target = Number(updates.target) || 1;
-    if (updates.currentProgress !== undefined) {
-      updated.currentProgress = Math.max(0, Math.min(Number(updates.currentProgress) || 0, updated.target));
-    }
-
-    this.weeklyGoals[idx] = updated;
-    this.saveWeeklyGoals();
-    return updated;
-  }
-
-  incrementWeeklyGoalProgress(id, delta = 1) {
-    const goal = this.weeklyGoals.find(g => g.id === id);
-    if (!goal) return null;
-
-    const nextProgress = Math.max(0, Math.min(goal.target, goal.currentProgress + delta));
-    return this.updateWeeklyGoal(id, { currentProgress: nextProgress });
-  }
-
-  deleteWeeklyGoal(id) {
-    const initialLen = this.weeklyGoals.length;
-    this.weeklyGoals = this.weeklyGoals.filter(g => g.id !== id);
-    if (this.weeklyGoals.length !== initialLen) {
-      this.saveWeeklyGoals();
-      return true;
-    }
-    return false;
-  }
-
-  // ==========================================
-  // 6-MONTH GOALS MANAGEMENT
-  // ==========================================
-  loadSixMonthGoals() {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.SIX_MONTH_GOALS);
-      if (saved) {
-        this.sixMonthGoals = JSON.parse(saved);
-      } else {
-        this.seedInitialSixMonthGoals();
-      }
-    } catch (e) {
-      this.seedInitialSixMonthGoals();
-    }
+    this.saveLocalCache();
   }
 
   seedInitialSixMonthGoals() {
@@ -621,167 +915,15 @@ class Store {
         updatedAt: new Date().toISOString()
       }
     ];
-    this.saveSixMonthGoals();
-  }
-
-  saveSixMonthGoals() {
-    try {
-      localStorage.setItem(STORAGE_KEYS.SIX_MONTH_GOALS, JSON.stringify(this.sixMonthGoals));
-      this.notify('sixMonthGoalsChange', this.sixMonthGoals);
-    } catch (e) {
-      console.error('Failed to save 6-month goals:', e);
-    }
-  }
-
-  addSixMonthGoal({ title, description = '', startDate = '', targetDate = '', milestones = [], notes = '' }) {
-    if (!title || !title.trim()) return null;
-
-    const formattedMilestones = (milestones || []).map(m => ({
-      id: m.id || generateId(),
-      title: (typeof m === 'string' ? m : m.title).trim(),
-      completed: !!m.completed
-    })).filter(m => m.title);
-
-    const completedCount = formattedMilestones.filter(m => m.completed).length;
-    const progress = formattedMilestones.length > 0 
-      ? Math.round((completedCount / formattedMilestones.length) * 100) 
-      : 0;
-
-    const newGoal = {
-      id: generateId(),
-      title: title.trim(),
-      description: description.trim(),
-      startDate: startDate || '2026-08',
-      targetDate: targetDate || '2027-02',
-      progress,
-      milestones: formattedMilestones,
-      notes: notes.trim(),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-
-    this.sixMonthGoals.unshift(newGoal);
-    this.saveSixMonthGoals();
-    return newGoal;
-  }
-
-  updateSixMonthGoal(id, updates) {
-    const idx = this.sixMonthGoals.findIndex(g => g.id === id);
-    if (idx === -1) return null;
-
-    const existing = this.sixMonthGoals[idx];
-    const updated = {
-      ...existing,
-      ...updates,
-      updatedAt: new Date().toISOString()
-    };
-
-    // Recalculate progress based on milestones if milestones exist
-    if (updated.milestones && updated.milestones.length > 0) {
-      const completedCount = updated.milestones.filter(m => m.completed).length;
-      updated.progress = Math.round((completedCount / updated.milestones.length) * 100);
-    }
-
-    this.sixMonthGoals[idx] = updated;
-    this.saveSixMonthGoals();
-    return updated;
-  }
-
-  toggleMilestone(goalId, milestoneId) {
-    const goal = this.sixMonthGoals.find(g => g.id === goalId);
-    if (!goal || !goal.milestones) return null;
-
-    const milestone = goal.milestones.find(m => m.id === milestoneId);
-    if (!milestone) return null;
-
-    milestone.completed = !milestone.completed;
-    return this.updateSixMonthGoal(goalId, { milestones: [...goal.milestones] });
-  }
-
-  addMilestone(goalId, milestoneTitle) {
-    const goal = this.sixMonthGoals.find(g => g.id === goalId);
-    if (!goal || !milestoneTitle || !milestoneTitle.trim()) return null;
-
-    const newMilestone = {
-      id: generateId(),
-      title: milestoneTitle.trim(),
-      completed: false
-    };
-
-    const updatedMilestones = [...(goal.milestones || []), newMilestone];
-    return this.updateSixMonthGoal(goalId, { milestones: updatedMilestones });
-  }
-
-  deleteMilestone(goalId, milestoneId) {
-    const goal = this.sixMonthGoals.find(g => g.id === goalId);
-    if (!goal || !goal.milestones) return null;
-
-    const updatedMilestones = goal.milestones.filter(m => m.id !== milestoneId);
-    return this.updateSixMonthGoal(goalId, { milestones: updatedMilestones });
-  }
-
-  deleteSixMonthGoal(id) {
-    const initialLen = this.sixMonthGoals.length;
-    this.sixMonthGoals = this.sixMonthGoals.filter(g => g.id !== id);
-    if (this.sixMonthGoals.length !== initialLen) {
-      this.saveSixMonthGoals();
-      return true;
-    }
-    return false;
+    this.saveLocalCache();
   }
 
   // ==========================================
-  // DYNAMIC COMPUTED METRICS
-  // ==========================================
-  getOverallStats() {
-    const total = this.tasks.length;
-    const completed = this.tasks.filter(t => t.completed).length;
-    const pending = total - completed;
-    const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
-
-    return { total, completed, pending, rate };
-  }
-
-  getTodayStats() {
-    const todayStr = getTodayDateString();
-    const todayTasks = this.tasks.filter(t => t.date === todayStr);
-    const total = todayTasks.length;
-    const completed = todayTasks.filter(t => t.completed).length;
-    const pending = total - completed;
-    const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
-
-    return { total, completed, pending, rate, tasks: todayTasks };
-  }
-
-  getWeeklyStats() {
-    const { startStr, endStr } = getWeekStartAndEnd();
-    const weekTasks = this.tasks.filter(t => t.date >= startStr && t.date <= endStr);
-    const total = weekTasks.length;
-    const completed = weekTasks.filter(t => t.completed).length;
-    const pending = total - completed;
-    const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
-
-    return { total, completed, pending, rate, startStr, endStr };
-  }
-
-  getMonthlyStats(year = new Date().getFullYear(), month = new Date().getMonth()) {
-    const monthStr = String(month + 1).padStart(2, '0');
-    const prefix = `${year}-${monthStr}`;
-    const monthTasks = this.tasks.filter(t => t.date && t.date.startsWith(prefix));
-    const total = monthTasks.length;
-    const completed = monthTasks.filter(t => t.completed).length;
-    const pending = total - completed;
-    const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
-
-    return { total, completed, pending, rate };
-  }
-
-  // ==========================================
-  // BACKUP, RESTORE & RESET
+  // BACKUP & RESTORE
   // ==========================================
   exportAllData() {
     return JSON.stringify({
-      version: '1.0',
+      version: '2.0',
       exportedAt: new Date().toISOString(),
       tasks: this.tasks,
       weeklyGoals: this.weeklyGoals,
@@ -791,7 +933,7 @@ class Store {
     }, null, 2);
   }
 
-  importData(jsonString) {
+  async importData(jsonString) {
     try {
       const data = JSON.parse(jsonString);
       if (data.tasks) this.tasks = data.tasks;
@@ -800,11 +942,10 @@ class Store {
       if (data.categories) this.categories = data.categories;
       if (data.settings) this.settings = { ...DEFAULT_SETTINGS, ...data.settings };
 
-      this.saveTasks();
-      this.saveWeeklyGoals();
-      this.saveSixMonthGoals();
+      this.saveLocalCache();
       this.saveCategories();
       this.saveSettings();
+      this.notify('stateChange', { event: 'imported' });
       return true;
     } catch (e) {
       console.error('Import failed:', e);
@@ -812,10 +953,10 @@ class Store {
     }
   }
 
-  resetAllData() {
-    localStorage.removeItem(STORAGE_KEYS.TASKS);
-    localStorage.removeItem(STORAGE_KEYS.WEEKLY_GOALS);
-    localStorage.removeItem(STORAGE_KEYS.SIX_MONTH_GOALS);
+  async resetAllData() {
+    localStorage.removeItem(STORAGE_KEYS.CACHE_TASKS);
+    localStorage.removeItem(STORAGE_KEYS.CACHE_WEEKLY_GOALS);
+    localStorage.removeItem(STORAGE_KEYS.CACHE_SIX_MONTH_GOALS);
     localStorage.removeItem(STORAGE_KEYS.CATEGORIES);
     localStorage.removeItem(STORAGE_KEYS.SETTINGS);
 

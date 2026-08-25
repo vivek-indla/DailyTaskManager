@@ -154,7 +154,7 @@ class ModalManager {
 
     // Form submit
     const form = document.getElementById('task-form');
-    form.onsubmit = (e) => {
+    form.onsubmit = async (e) => {
       e.preventDefault();
       const title = document.getElementById('task-title-input').value.trim();
       const description = document.getElementById('task-desc-input').value.trim();
@@ -168,29 +168,37 @@ class ModalManager {
         return;
       }
 
-      if (isEdit) {
-        store.updateTask(taskToEdit.id, {
-          title,
-          description,
-          date,
-          deadline,
-          priority,
-          category
-        });
-        toast.success('Task updated successfully');
-      } else {
-        store.addTask({
-          title,
-          description,
-          date,
-          deadline,
-          priority,
-          category
-        });
-        toast.success('New task created');
-      }
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
 
-      this.closeAll();
+      try {
+        if (isEdit) {
+          await store.updateTask(taskToEdit.id || taskToEdit._id, {
+            title,
+            description,
+            date,
+            deadline,
+            priority,
+            category
+          });
+          toast.success('Task updated successfully');
+        } else {
+          await store.addTask({
+            title,
+            description,
+            date,
+            deadline,
+            priority,
+            category
+          });
+          toast.success('New task created');
+        }
+        this.closeAll();
+      } catch (err) {
+        console.error('Task save error:', err);
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
     };
 
     // Close on clicking backdrop outside
@@ -272,7 +280,7 @@ class ModalManager {
     document.getElementById('modal-cancel-btn').onclick = () => this.closeAll();
 
     const form = document.getElementById('goal-form');
-    form.onsubmit = (e) => {
+    form.onsubmit = async (e) => {
       e.preventDefault();
       const title = document.getElementById('goal-title-input').value.trim();
       const description = document.getElementById('goal-desc-input').value.trim();
@@ -284,29 +292,37 @@ class ModalManager {
         return;
       }
 
-      if (isEdit) {
-        const currentProgressInput = document.getElementById('goal-progress-input');
-        const currentProgress = currentProgressInput ? Number(currentProgressInput.value) || 0 : goalToEdit.currentProgress;
-        store.updateWeeklyGoal(goalToEdit.id, {
-          title,
-          description,
-          target,
-          currentProgress,
-          unit
-        });
-        toast.success('Weekly goal updated');
-      } else {
-        store.addWeeklyGoal({
-          title,
-          description,
-          target,
-          currentProgress: 0,
-          unit
-        });
-        toast.success('New weekly goal created');
-      }
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
 
-      this.closeAll();
+      try {
+        if (isEdit) {
+          const currentProgressInput = document.getElementById('goal-progress-input');
+          const currentProgress = currentProgressInput ? Number(currentProgressInput.value) || 0 : goalToEdit.currentProgress;
+          await store.updateWeeklyGoal(goalToEdit.id || goalToEdit._id, {
+            title,
+            description,
+            target,
+            currentProgress,
+            unit
+          });
+          toast.success('Weekly goal updated');
+        } else {
+          await store.addWeeklyGoal({
+            title,
+            description,
+            target,
+            currentProgress: 0,
+            unit
+          });
+          toast.success('New weekly goal created');
+        }
+        this.closeAll();
+      } catch (err) {
+        console.error('Weekly goal save error:', err);
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
     };
 
     backdrop.onclick = (e) => {
@@ -385,7 +401,7 @@ class ModalManager {
     document.getElementById('modal-cancel-btn').onclick = () => this.closeAll();
 
     const form = document.getElementById('six-month-form');
-    form.onsubmit = (e) => {
+    form.onsubmit = async (e) => {
       e.preventDefault();
       const title = document.getElementById('sm-title-input').value.trim();
       const description = document.getElementById('sm-desc-input').value.trim();
@@ -398,32 +414,40 @@ class ModalManager {
         return;
       }
 
-      if (isEdit) {
-        store.updateSixMonthGoal(goalToEdit.id, {
-          title,
-          description,
-          startDate,
-          targetDate,
-          notes
-        });
-        toast.success('6-Month goal updated');
-      } else {
-        store.addSixMonthGoal({
-          title,
-          description,
-          startDate,
-          targetDate,
-          notes,
-          milestones: [
-            { title: 'Core Fundamentals & Study Plan', completed: false },
-            { title: 'Hands-on Practice & Problem Solving', completed: false },
-            { title: 'Complete Capstone Project', completed: false }
-          ]
-        });
-        toast.success('New 6-month goal created');
-      }
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
 
-      this.closeAll();
+      try {
+        if (isEdit) {
+          await store.updateSixMonthGoal(goalToEdit.id || goalToEdit._id, {
+            title,
+            description,
+            startDate,
+            targetDate,
+            notes
+          });
+          toast.success('6-Month goal updated');
+        } else {
+          await store.addSixMonthGoal({
+            title,
+            description,
+            startDate,
+            targetDate,
+            notes,
+            milestones: [
+              { title: 'Core Fundamentals & Study Plan', completed: false },
+              { title: 'Hands-on Practice & Problem Solving', completed: false },
+              { title: 'Complete Capstone Project', completed: false }
+            ]
+          });
+          toast.success('New 6-month goal created');
+        }
+        this.closeAll();
+      } catch (err) {
+        console.error('6-Month goal save error:', err);
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
     };
 
     backdrop.onclick = (e) => {

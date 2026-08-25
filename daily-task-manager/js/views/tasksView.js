@@ -311,15 +311,15 @@ class TasksView {
     // Batch Complete Button
     const batchCompleteBtn = document.getElementById('batch-complete-btn');
     if (batchCompleteBtn) {
-      batchCompleteBtn.onclick = () => {
+      batchCompleteBtn.onclick = async () => {
         const filtered = this.getFilteredTasks();
         let updatedCount = 0;
-        filtered.forEach(t => {
+        for (const t of filtered) {
           if (!t.completed) {
-            store.updateTask(t.id, { completed: true });
+            await store.updateTask(t.id || t._id, { completed: true });
             updatedCount++;
           }
-        });
+        }
         if (updatedCount > 0) {
           sound.playGoalVictory();
           sound.triggerConfetti();
@@ -332,7 +332,7 @@ class TasksView {
     // Task Item actions (toggle, edit, delete)
     const listEl = document.getElementById('tasks-page-list');
     if (listEl) {
-      listEl.onclick = (e) => {
+      listEl.onclick = async (e) => {
         const item = e.target.closest('.task-item');
         if (!item) return;
         const taskId = item.dataset.taskId;
@@ -344,7 +344,7 @@ class TasksView {
         const action = actionEl.dataset.action;
 
         if (action === 'toggle') {
-          const updated = store.toggleTaskCompletion(taskId);
+          const updated = await store.toggleTaskCompletion(taskId);
           if (updated && updated.completed) {
             sound.playTaskComplete();
           }
@@ -355,8 +355,8 @@ class TasksView {
           modal.openDeleteConfirmModal({
             title: 'Delete Task',
             message: `Are you sure you want to delete "${task.title}"?`,
-            onConfirm: () => {
-              store.deleteTask(taskId);
+            onConfirm: async () => {
+              await store.deleteTask(taskId);
               this.render(this.container);
             }
           });

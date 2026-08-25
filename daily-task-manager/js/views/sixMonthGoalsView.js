@@ -171,7 +171,7 @@ class SixMonthGoalsView {
     const listEl = document.getElementById('six-month-goals-list');
     if (listEl) {
       // Milestone Form Submissions
-      listEl.addEventListener('submit', (e) => {
+      listEl.addEventListener('submit', async (e) => {
         const form = e.target.closest('[data-action="add-milestone-form"]');
         if (!form) return;
         e.preventDefault();
@@ -181,17 +181,17 @@ class SixMonthGoalsView {
         const title = input.value.trim();
 
         if (title) {
-          store.addMilestone(goalId, title);
+          await store.addMilestone(goalId, title);
           this.render(this.container);
         }
       });
 
       // Milestone Clicks & Actions
-      listEl.addEventListener('click', (e) => {
+      listEl.addEventListener('click', async (e) => {
         const card = e.target.closest('.long-term-goal-card');
         if (!card) return;
         const goalId = card.dataset.goalId;
-        const goal = store.sixMonthGoals.find(g => g.id === goalId);
+        const goal = store.sixMonthGoals.find(g => g.id === goalId || g._id === goalId);
         if (!goal) return;
 
         // Toggle Milestone
@@ -199,7 +199,7 @@ class SixMonthGoalsView {
         if (toggleMilestoneEl) {
           const item = toggleMilestoneEl.closest('.milestone-item');
           const milestoneId = item.dataset.milestoneId;
-          const updatedGoal = store.toggleMilestone(goalId, milestoneId);
+          const updatedGoal = await store.toggleMilestone(goalId, milestoneId);
           if (updatedGoal) {
             sound.playTaskComplete();
             if (updatedGoal.progress >= 100) {
@@ -216,7 +216,7 @@ class SixMonthGoalsView {
         if (deleteMilestoneEl) {
           const item = deleteMilestoneEl.closest('.milestone-item');
           const milestoneId = item.dataset.milestoneId;
-          store.deleteMilestone(goalId, milestoneId);
+          await store.deleteMilestone(goalId, milestoneId);
           this.render(this.container);
           return;
         }
@@ -234,8 +234,8 @@ class SixMonthGoalsView {
           modal.openDeleteConfirmModal({
             title: 'Delete 6-Month Goal',
             message: `Are you sure you want to delete "${goal.title}"?`,
-            onConfirm: () => {
-              store.deleteSixMonthGoal(goalId);
+            onConfirm: async () => {
+              await store.deleteSixMonthGoal(goalId);
               this.render(this.container);
             }
           });

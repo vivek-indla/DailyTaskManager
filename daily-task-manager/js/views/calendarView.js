@@ -243,7 +243,7 @@ class CalendarView {
     // Task Actions in Selected Date Drawer
     const listEl = document.getElementById('calendar-tasks-list');
     if (listEl) {
-      listEl.onclick = (e) => {
+      listEl.onclick = async (e) => {
         const item = e.target.closest('.task-item');
         if (!item) return;
         const taskId = item.dataset.taskId;
@@ -255,7 +255,7 @@ class CalendarView {
         const action = actionEl.dataset.action;
 
         if (action === 'toggle') {
-          const updated = store.toggleTaskCompletion(taskId);
+          const updated = await store.toggleTaskCompletion(taskId);
           if (updated && updated.completed) {
             sound.playTaskComplete();
           }
@@ -266,8 +266,8 @@ class CalendarView {
           modal.openDeleteConfirmModal({
             title: 'Delete Task',
             message: `Are you sure you want to delete "${task.title}"?`,
-            onConfirm: () => {
-              store.deleteTask(taskId);
+            onConfirm: async () => {
+              await store.deleteTask(taskId);
               this.render(this.container);
             }
           });
