@@ -16,8 +16,8 @@ const getApiBaseUrl = () => {
   if (customUrl) {
     return customUrl.replace(/\/+$/, '');
   }
-  // Default development URL
-  return 'http://localhost:5000/api';
+  // Production backend
+return 'https://daily-task-manager-backend.onrender.com/api';
 };
 
 class ApiClient {
